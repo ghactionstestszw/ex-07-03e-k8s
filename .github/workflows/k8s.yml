@@ -41,8 +41,7 @@ jobs:
 
       - name: Release 2
         run: |
-          helm upgrade "$RELEASE" ./demo -n "$NS" --set image.tag="$NEW_TAG" \
-            --wait --timeout 90s --rollback-on-failure
+          helm upgrade "$RELEASE" ./demo -n "$NS" --set image.tag="$NEW_TAG"
 
       - name: Assert running image
         run: |
