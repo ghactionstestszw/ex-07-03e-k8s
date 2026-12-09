@@ -1,0 +1,57 @@
+name: Deploy to kind
+
+on:
+  workflow_dispatch:
+    inputs:
+      new_tag:
+        description: nginx tag for the second release
+        type: string
+        default: "1.31-alpine"
+
+permissions:
+  contents: read
+
+env:
+  NS: web
+  RELEASE: web
+  NEW_TAG: ${{ inputs.new_tag }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Create kind cluster
+        uses: helm/kind-action@v1
+
+      - name: Generate a chart
+        run: |
+          helm version
+          helm create demo                   # nginx Deployment + Service + test pod
+
+      - name: Release 1 (nginx 1.30-alpine)
+        run: |
+          helm upgrade --install "$RELEASE" ./demo --namespace "$NS" --create-namespace \
+            --set image.tag=1.30-alpine --wait --timeout 2m --rollback-on-failure
+
+      - name: Verify release 1
+        run: |
+          kubectl -n "$NS" rollout status deployment/web-demo --timeout=60s
+          helm test "$RELEASE" -n "$NS" --logs
+
+      - name: Release 2
+        run: |
+          helm upgrade "$RELEASE" ./demo -n "$NS" --set image.tag="$NEW_TAG" \
+            --wait --timeout 90s --rollback-on-failure
+
+      - name: Assert running image
+        run: |
+          IMAGE=$(kubectl -n "$NS" get deployment web-demo -o jsonpath='{.spec.template.spec.containers[0].image}')
+          echo "Running: $IMAGE"
+          [ "$IMAGE" = "nginx:$NEW_TAG" ] || { echo "::error::expected nginx:$NEW_TAG"; exit 1; }
+
+      - name: Report
+        if: always()
+        run: |
+          helm history "$RELEASE" -n "$NS"
+          kubectl -n "$NS" get deployments,pods -o wide
